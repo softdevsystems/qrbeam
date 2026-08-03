@@ -1,0 +1,10 @@
+{
+  "name": "qr-beam-offline-optical-file-transfer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/protocol.test.mjs",
+    "check": "node --check app.js && node --check protocol.js && node tests/protocol.test.mjs"
+  }
+}

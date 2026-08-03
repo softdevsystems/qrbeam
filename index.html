@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07111f">
+  <meta name="description" content="Transfer files device-to-device using QR codes and cameras only.">
+  <title>QR Beam — Offline File Transfer</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#" aria-label="QR Beam home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" role="img"><path d="M7 7h14v14H7V7Zm4 4v6h6v-6h-6Zm16-4h14v14H27V7Zm4 4v6h6v-6h-6ZM7 27h14v14H7V27Zm4 4v6h6v-6h-6Zm18-4h5v5h-5v-5Zm7 0h5v12h-5v-4h-4v-5h4v-3Zm-9 8h5v6h-5v-6Z"/></svg>
+        </span>
+        <span>
+          <strong>QR Beam</strong>
+          <small>Camera-only file transfer</small>
+        </span>
+      </a>
+      <div class="top-actions">
+        <span id="networkBadge" class="badge badge-neutral">Checking status…</span>
+        <button id="installButton" class="button button-ghost button-small" type="button" hidden>Install App</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <main>
+      <section class="hero">
+        <div>
+          <span class="eyebrow">No radio connection during transfer</span>
+          <h1>Send a file through moving data between two QR codes.</h1>
+          <p>Both devices use their screens and cameras. Every file chunk is acknowledged before the next one is shown.</p>
+        </div>
+        <div class="hero-notes" aria-label="Transfer requirements">
+          <div><span>1</span><p>Open this app on both devices.</p></div>
+          <div><span>2</span><p>Choose <b>Send</b> on one and <b>Receive</b> on the other.</p></div>
+          <div><span>3</span><p>Place the screens facing each other.</p></div>
+        </div>
+      </section>
+
+      <nav class="role-tabs" aria-label="Choose transfer role">
+        <button class="role-tab active" data-role-tab="send" type="button">
+          <span class="tab-icon" aria-hidden="true">↑</span>
+          <span><strong>Send File</strong><small>Display file chunks</small></span>
+        </button>
+        <button class="role-tab" data-role-tab="receive" type="button">
+          <span class="tab-icon" aria-hidden="true">↓</span>
+          <span><strong>Receive File</strong><small>Scan and rebuild</small></span>
+        </button>
+      </nav>
+
+      <section id="sendPanel" class="role-panel active" aria-labelledby="sendHeading">
+        <div class="workspace-grid">
+          <article class="control-card">
+            <div class="card-heading">
+              <div>
+                <span class="step-label">Sender setup</span>
+                <h2 id="sendHeading">Choose a file</h2>
+              </div>
+              <span class="status-dot" id="senderStatusDot"></span>
+            </div>
+
+            <label id="dropZone" class="file-drop" for="fileInput">
+              <input id="fileInput" type="file" hidden>
+              <span class="file-drop-icon" aria-hidden="true">＋</span>
+              <strong id="fileDropTitle">Select or drop a file</strong>
+              <small id="fileDropSub">Recommended for small files; maximum 20 MB</small>
+            </label>
+
+            <div id="selectedFileCard" class="selected-file" hidden>
+              <span class="file-icon" aria-hidden="true">FILE</span>
+              <div class="file-copy">
+                <strong id="selectedFileName"></strong>
+                <small id="selectedFileMeta"></small>
+              </div>
+              <button id="removeFileButton" class="icon-button" type="button" aria-label="Remove selected file">×</button>
+            </div>
+
+            <div class="form-grid">
+              <label class="field">
+                <span>Transfer profile</span>
+                <select id="transferProfile">
+                  <option value="reliable">Reliable — 360 bytes/chunk</option>
+                  <option value="balanced" selected>Balanced — 560 bytes/chunk</option>
+                  <option value="fast">Fast — 760 bytes/chunk</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Camera</span>
+                <select id="senderCameraSelect">
+                  <option value="">Front camera (recommended)</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Optional file passphrase</span>
+              <div class="password-wrap">
+                <input id="senderPassphrase" type="password" autocomplete="new-password" placeholder="Leave blank for no encryption">
+                <button class="password-toggle" data-password-target="senderPassphrase" type="button">Show</button>
+              </div>
+              <small>Encrypts file contents with AES-GCM before creating the QR chunks.</small>
+            </label>
+
+            <div class="action-row">
+              <button id="prepareSendButton" class="button button-primary" type="button">Prepare & Start Sending</button>
+              <button id="pauseSendButton" class="button button-secondary" type="button" hidden>Pause</button>
+              <button id="cancelSendButton" class="button button-danger" type="button" hidden>Cancel</button>
+            </div>
+
+            <div id="senderMessage" class="message-box" role="status" aria-live="polite">
+              Select a file, then start the sender camera.
+            </div>
+          </article>
+
+          <article class="transfer-card">
+            <div class="stage-heading">
+              <div>
+                <span class="step-label">Sender optical link</span>
+                <h2>Show this QR to the receiver</h2>
+              </div>
+              <button id="senderFullscreenButton" class="button button-ghost button-small" type="button">Full Screen QR</button>
+            </div>
+
+            <div class="optical-stage">
+              <div id="senderQrFrame" class="qr-frame">
+                <canvas id="senderQrCanvas" width="900" height="900" aria-label="Sender QR code"></canvas>
+                <div id="senderQrPlaceholder" class="qr-placeholder">
+                  <span aria-hidden="true">▦</span>
+                  <p>Your transfer QR will appear here.</p>
+                </div>
+                <div id="senderFrameLabel" class="frame-label">Not started</div>
+              </div>
+
+              <div class="camera-card">
+                <video id="senderVideo" playsinline muted></video>
+                <canvas id="senderScanCanvas" hidden></canvas>
+                <div class="scan-overlay"><span></span></div>
+                <div id="senderCameraPlaceholder" class="camera-placeholder">Sender camera is off</div>
+                <small>Scans the receiver’s acknowledgment QR.</small>
+              </div>
+            </div>
+
+            <div class="progress-block">
+              <div class="progress-topline">
+                <span id="senderProgressText">0 of 0 chunks acknowledged</span>
+                <strong id="senderProgressPercent">0%</strong>
+              </div>
+              <div class="progress-track"><div id="senderProgressBar" class="progress-fill"></div></div>
+              <div class="stats-grid">
+                <div><small>State</small><strong id="senderStateStat">Idle</strong></div>
+                <div><small>Transferred</small><strong id="senderBytesStat">0 B</strong></div>
+                <div><small>Rate</small><strong id="senderRateStat">—</strong></div>
+                <div><small>Elapsed</small><strong id="senderTimeStat">00:00</strong></div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="receivePanel" class="role-panel" aria-labelledby="receiveHeading" hidden>
+        <div class="workspace-grid">
+          <article class="control-card">
+            <div class="card-heading">
+              <div>
+                <span class="step-label">Receiver setup</span>
+                <h2 id="receiveHeading">Start receiving</h2>
+              </div>
+              <span class="status-dot" id="receiverStatusDot"></span>
+            </div>
+
+            <label class="field">
+              <span>Camera</span>
+              <select id="receiverCameraSelect">
+                <option value="">Front camera (recommended)</option>
+              </select>
+              <small>Use the front camera when both device screens face each other.</small>
+            </label>
+
+            <label class="field">
+              <span>Passphrase for encrypted files</span>
+              <div class="password-wrap">
+                <input id="receiverPassphrase" type="password" autocomplete="current-password" placeholder="Enter only when the sender used one">
+                <button class="password-toggle" data-password-target="receiverPassphrase" type="button">Show</button>
+              </div>
+            </label>
+
+            <div class="action-row">
+              <button id="startReceiveButton" class="button button-primary" type="button">Start Receiver</button>
+              <button id="pauseReceiveButton" class="button button-secondary" type="button" hidden>Pause</button>
+              <button id="resetReceiveButton" class="button button-danger" type="button" hidden>Reset</button>
+            </div>
+
+            <div id="receiverMessage" class="message-box" role="status" aria-live="polite">
+              Start the camera, then point it toward the sender’s QR.
+            </div>
+
+            <div id="incomingFileCard" class="incoming-file" hidden>
+              <span class="file-icon" aria-hidden="true">IN</span>
+              <div>
+                <small>Incoming file</small>
+                <strong id="incomingFileName"></strong>
+                <span id="incomingFileMeta"></span>
+              </div>
+            </div>
+
+            <button id="unlockFileButton" class="button button-secondary full-width" type="button" hidden>Unlock Encrypted File</button>
+            <a id="downloadFileButton" class="button button-success full-width" href="#" download hidden>Download Received File</a>
+          </article>
+
+          <article class="transfer-card">
+            <div class="stage-heading">
+              <div>
+                <span class="step-label">Receiver optical link</span>
+                <h2>Scan sender and return acknowledgments</h2>
+              </div>
+              <button id="receiverFullscreenButton" class="button button-ghost button-small" type="button">Full Screen QR</button>
+            </div>
+
+            <div class="optical-stage">
+              <div class="camera-card camera-card-large">
+                <video id="receiverVideo" playsinline muted></video>
+                <canvas id="receiverScanCanvas" hidden></canvas>
+                <div class="scan-overlay"><span></span></div>
+                <div id="receiverCameraPlaceholder" class="camera-placeholder">Receiver camera is off</div>
+                <small>Scans the sender’s current file chunk.</small>
+              </div>
+
+              <div id="receiverQrFrame" class="qr-frame qr-frame-small">
+                <canvas id="receiverQrCanvas" width="900" height="900" aria-label="Receiver acknowledgment QR code"></canvas>
+                <div id="receiverQrPlaceholder" class="qr-placeholder">
+                  <span aria-hidden="true">▦</span>
+                  <p>Acknowledgment QR will appear here.</p>
+                </div>
+                <div id="receiverFrameLabel" class="frame-label">Not started</div>
+              </div>
+            </div>
+
+            <div class="progress-block">
+              <div class="progress-topline">
+                <span id="receiverProgressText">0 of 0 chunks received</span>
+                <strong id="receiverProgressPercent">0%</strong>
+              </div>
+              <div class="progress-track"><div id="receiverProgressBar" class="progress-fill"></div></div>
+              <div class="stats-grid">
+                <div><small>State</small><strong id="receiverStateStat">Idle</strong></div>
+                <div><small>Received</small><strong id="receiverBytesStat">0 B</strong></div>
+                <div><small>Rate</small><strong id="receiverRateStat">—</strong></div>
+                <div><small>Elapsed</small><strong id="receiverTimeStat">00:00</strong></div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="info-grid">
+        <article>
+          <span class="info-icon">◎</span>
+          <h3>QR-only data path</h3>
+          <p>File bytes are divided into numbered QR frames. The opposite device returns a QR acknowledgment for each valid frame.</p>
+        </article>
+        <article>
+          <span class="info-icon">✓</span>
+          <h3>Integrity checks</h3>
+          <p>Every chunk has CRC-32 validation, while the completed payload and original file use SHA-256 verification.</p>
+        </article>
+        <article>
+          <span class="info-icon">⌁</span>
+          <h3>Offline after setup</h3>
+          <p>Install the PWA and open it once while online so its app files and QR libraries can be cached for later offline use.</p>
+        </article>
+      </section>
+    </main>
+
+    <footer>
+      <p><strong>QR Beam</strong> processes files in the browser. Nearby cameras can see the QR data, so use a passphrase for sensitive file contents.</p>
+      <span id="selfTestStatus">Running protocol self-test…</span>
+    </footer>
+  </div>
+
+  <div id="fullscreenQrModal" class="fullscreen-modal" hidden>
+    <button id="closeFullscreenButton" class="fullscreen-close" type="button" aria-label="Close full screen">×</button>
+    <canvas id="fullscreenQrCanvas" width="1200" height="1200"></canvas>
+    <strong id="fullscreenQrLabel"></strong>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/qrcode.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" crossorigin="anonymous"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
